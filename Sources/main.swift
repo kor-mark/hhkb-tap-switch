@@ -20,6 +20,33 @@ let defaults = UserDefaults.standard
 defaults.register(defaults: ["tapLimit": 0.3, "enabled": true, "mode": "toggle"])
 let logPath = NSHomeDirectory() + "/Library/Logs/hhkb-hangul.log"
 
+// 메뉴 문구는 macOS 언어를 따른다: 한국어 / 일본어 / 그 밖은 영어. 로그는 한국어로 둔다.
+let languages = ["ko", "ja", "en"]
+let language = languages.first { (Locale.preferredLanguages.first ?? "en").hasPrefix($0) } ?? "en"
+let strings: [String: [String]] = [  // [ko, ja, en]
+    "enabled": ["사용 중", "有効", "Enabled"],
+    "keyboard": ["해피해킹: %@", "HHKB: %@", "HHKB: %@"],
+    "connected": ["연결됨", "接続中", "Connected"],
+    "disconnected": ["연결 안 됨", "未接続", "Not connected"],
+    "listenPermission": ["입력 모니터링 권한: %@", "入力監視: %@", "Input Monitoring: %@"],
+    "postPermission": ["키 보내기 권한: %@", "キー送信（アクセシビリティ）: %@", "Send Keys (Accessibility): %@"],
+    "granted": ["허용됨", "許可済み", "Allowed"],
+    "required": ["필요 — 설정 열기", "必要 — 設定を開く", "Required — Open Settings"],
+    "restart": ["권한 허용 후 다시 시작", "権限を許可したら再起動", "Restart After Granting Permissions"],
+    "tapLimit": ["탭 인정 시간", "タップ判定時間", "Tap Time Limit"],
+    "seconds": ["%.1f초", "%.1f秒", "%.1f s"],
+    "mode": ["전환 방식", "切り替え方式", "Switch Mode"],
+    "modeToggle": ["토글 — 왼쪽 Control (한/영 등)", "トグル — 左 Control（直前の入力ソース）", "Toggle — Left Control (previous input source)"],
+    "modeEisuKana": ["英数/かな — 왼쪽 ◇ / 오른쪽 ◇ (일본어)", "英数/かな — 左 ◇ / 右 ◇", "英数/かな — Left ◇ / Right ◇ (Japanese)"],
+    "login": ["로그인 시 자동 실행", "ログイン時に起動", "Launch at Login"],
+    "log": ["로그 보기", "ログを表示", "Show Log"],
+    "quit": ["종료", "終了", "Quit"],
+]
+func t(_ key: String, _ args: CVarArg...) -> String {
+    let text = strings[key]![languages.firstIndex(of: language)!]
+    return args.isEmpty ? text : String(format: text, arguments: args)
+}
+
 struct TapDetector {
     var down: (key: UInt32, at: Double)?
     var held: Set<UInt32> = []  // 지금 눌려 있는 탭 후보 키 (⌃⌘ 처럼 둘을 함께 누르면 탭이 아니다)
@@ -133,6 +160,7 @@ func selfTest() {
     precondition(taps([(leftControl, true, 0), (leftCommand, true, 0.05), (leftCommand, false, 0.1), (leftControl, false, 0.15)]) == 0, "⌃⌘ 함께")
     precondition(taps([(leftControl, true, 0), (leftCommand, true, 0.05), (leftCommand, false, 0.1),
                        (leftCommand, true, 0.12), (leftCommand, false, 0.14), (leftControl, false, 0.2)]) == 0, "⌃ 누른 채 ⌘ 두 번")
+    for (key, texts) in strings { precondition(texts.count == languages.count && !texts.contains(""), "번역 빠짐: \(key)") }
     print("selftest OK")
 }
 
@@ -159,32 +187,32 @@ final class MenuBar: NSObject, NSMenuDelegate {
     /// 메뉴를 열 때마다 연결·권한 상태를 새로 읽는다.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        add(menu, "사용 중", #selector(toggleEnabled)).state = defaults.bool(forKey: "enabled") ? .on : .off
+        add(menu, t("enabled"), #selector(toggleEnabled)).state = defaults.bool(forKey: "enabled") ? .on : .off
         menu.addItem(.separator())
-        add(menu, "해피해킹: " + (connectedInterfaces > 0 ? "연결됨" : "연결 안 됨"), nil)
+        add(menu, t("keyboard", t(connectedInterfaces > 0 ? "connected" : "disconnected")), nil)
         let listen = listenGranted(), post = CGPreflightPostEventAccess()
-        add(menu, "입력 모니터링 권한: " + (listen ? "허용됨" : "필요 — 설정 열기"), listen ? nil : #selector(openListenSettings))
-        add(menu, "키 보내기 권한: " + (post ? "허용됨" : "필요 — 설정 열기"), post ? nil : #selector(openSecuritySettings))
-        if !listen || !post { add(menu, "권한 허용 후 다시 시작", #selector(restart)) }
+        add(menu, t("listenPermission", t(listen ? "granted" : "required")), listen ? nil : #selector(openListenSettings))
+        add(menu, t("postPermission", t(post ? "granted" : "required")), post ? nil : #selector(openSecuritySettings))
+        if !listen || !post { add(menu, t("restart"), #selector(restart)) }
         menu.addItem(.separator())
         let limits = NSMenu()
         for limit in tapLimits {
-            let option = add(limits, String(format: "%.1f초", limit), #selector(setTapLimit(_:)))
+            let option = add(limits, t("seconds", limit), #selector(setTapLimit(_:)))
             option.representedObject = limit
             option.state = defaults.double(forKey: "tapLimit") == limit ? .on : .off
         }
-        add(menu, "탭 인정 시간", nil).submenu = limits
+        add(menu, t("tapLimit"), nil).submenu = limits
         let modes = NSMenu()
-        for (mode, title) in [("toggle", "토글 — 왼쪽 Control (한/영 등)"), ("eisuKana", "英数/かな — 왼쪽 ◇ / 오른쪽 ◇ (일본어)")] {
+        for (mode, title) in [("toggle", t("modeToggle")), ("eisuKana", t("modeEisuKana"))] {
             let option = add(modes, title, #selector(setMode(_:)))
             option.representedObject = mode
             option.state = defaults.string(forKey: "mode") == mode ? .on : .off
         }
-        add(menu, "전환 방식", nil).submenu = modes
-        add(menu, "로그인 시 자동 실행", #selector(toggleLoginItem)).state = SMAppService.mainApp.status == .enabled ? .on : .off
-        add(menu, "로그 보기", #selector(openLog))
+        add(menu, t("mode"), nil).submenu = modes
+        add(menu, t("login"), #selector(toggleLoginItem)).state = SMAppService.mainApp.status == .enabled ? .on : .off
+        add(menu, t("log"), #selector(openLog))
         menu.addItem(.separator())
-        add(menu, "종료", #selector(quit))
+        add(menu, t("quit"), #selector(quit))
     }
 
     @discardableResult

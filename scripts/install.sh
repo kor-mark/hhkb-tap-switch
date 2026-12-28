@@ -50,7 +50,10 @@ fi
 
 open "$APP"
 
-cat <<'EOF'
+# 안내 문구는 macOS 언어를 따른다(앱 메뉴와 같은 규칙).
+LANG_CODE=$(defaults read -g AppleLanguages 2>/dev/null | sed -n '2p' | tr -d ' ",' | cut -c1-2)
+case "$LANG_CODE" in
+ko) cat <<'EOF'
 
 설치 완료. 메뉴 막대에 ⌨ 아이콘이 생깁니다.
 시스템 설정 → 개인정보 보호 및 보안에서 HHKBHangul 을 허용하세요:
@@ -59,3 +62,25 @@ cat <<'EOF'
 이미 목록에 있으면 − 로 지우고 + 로 ~/Applications/HHKBHangul.app 을 다시 추가하세요.
 허용한 뒤 아이콘 메뉴 → "권한 허용 후 다시 시작", 그리고 "로그인 시 자동 실행"을 켜세요.
 EOF
+;;
+ja) cat <<'EOF'
+
+インストール完了。メニューバーに ⌨ アイコンが表示されます。
+システム設定 → プライバシーとセキュリティ で HHKBHangul を許可してください:
+  1. 入力監視
+  2. アクセシビリティ（macOS 27 では項目名が変わっています）
+すでにリストにある場合は − で削除し、+ で ~/Applications/HHKBHangul.app を追加し直してください。
+許可したら、アイコンのメニュー →「権限を許可したら再起動」、そして「ログイン時に起動」をオンにしてください。
+EOF
+;;
+*) cat <<'EOF'
+
+Installed. A ⌨ icon appears in the menu bar.
+In System Settings → Privacy & Security, allow HHKBHangul under:
+  1. Input Monitoring
+  2. Accessibility (renamed in macOS 27)
+If it is already listed, remove it with − and add ~/Applications/HHKBHangul.app again with +.
+Then use the icon menu → "Restart After Granting Permissions" and turn on "Launch at Login".
+EOF
+;;
+esac
