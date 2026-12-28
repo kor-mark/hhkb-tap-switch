@@ -1,4 +1,4 @@
-# hhkb-hangul（日本語）
+# hhkb-tap-switch（日本語）
 
 [한국어](README.md) | 日本語
 
@@ -34,8 +34,8 @@ Karabiner-Elements の「コマンドキーを単体で押したときに、英�
 ## インストール
 
 ```sh
-git clone https://github.com/kor-mark/hhkb-hangul.git
-cd hhkb-hangul
+git clone https://github.com/kor-mark/hhkb-tap-switch.git
+cd hhkb-tap-switch
 ./scripts/make-cert.sh        # 任意: 再ビルドしても権限が外れないようにする（下記）
 ./scripts/install.sh kana     # 英数/かな モードでインストール
 ```

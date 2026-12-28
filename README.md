@@ -1,4 +1,4 @@
-# hhkb-hangul
+# hhkb-tap-switch
 
 한국어 | [日本語](README.ja.md)
 
@@ -42,8 +42,8 @@
 ## 설치
 
 ```sh
-git clone https://github.com/kor-mark/hhkb-hangul.git
-cd hhkb-hangul
+git clone https://github.com/kor-mark/hhkb-tap-switch.git
+cd hhkb-tap-switch
 ./scripts/install.sh
 ```
 
