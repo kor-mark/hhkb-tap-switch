@@ -1,4 +1,6 @@
-// 해피해킹의 왼쪽 Control 을 단독으로 짧게 누르면 한/영을 전환하는 메뉴 막대 앱.
+// 해피해킹의 키를 단독으로 짧게 누르면 입력 소스를 전환하는 메뉴 막대 앱. 전환 방식은 두 가지:
+//  - 토글: 왼쪽 Control 단독 → "이전 입력 소스 선택" (한/영 등 마지막 두 입력 소스를 오감)
+//  - 英数/かな: 왼쪽 ◇(⌘) 단독 → 英数, 오른쪽 ◇(⌘) 단독 → かな (일본에서 흔히 쓰는 고정 방식)
 // 키 이벤트를 듣기만 하고 바꾸거나 저장·전송하지 않는다 → 입력 모니터링 권한 필요.
 // 전환은 시스템 단축키 "이전 입력 소스 선택"(⌃⌥⌘F19)을 대신 눌러서 한다 → 키 보내기 권한
 // (시스템 및 앱 보호 기능 오버라이드) 필요. TISSelectInputSource 는 메뉴 막대만 바뀌고
@@ -10,21 +12,30 @@ import ServiceManagement
 
 let vendorPFU = 0x04FE  // 해피해킹 제조사 ID (블루투스·USB 공통)
 let leftControl: UInt32 = 0xE0
+let leftCommand: UInt32 = 0xE3  // HHKB 왼쪽 ◇
+let rightCommand: UInt32 = 0xE7  // HHKB 오른쪽 ◇
+let tapKeys: Set<UInt32> = [leftControl, leftCommand, rightCommand]
 let tapLimits = [0.2, 0.3, 0.4]  // 메뉴에서 고르는 탭 인정 시간(초)
 let defaults = UserDefaults.standard
-defaults.register(defaults: ["tapLimit": 0.3, "enabled": true])
+defaults.register(defaults: ["tapLimit": 0.3, "enabled": true, "mode": "toggle"])
 let logPath = NSHomeDirectory() + "/Library/Logs/hhkb-hangul.log"
 
 struct TapDetector {
-    var downAt: Double?
+    var down: (key: UInt32, at: Double)?
+    var held: Set<UInt32> = []  // 지금 눌려 있는 탭 후보 키 (⌃⌘ 처럼 둘을 함께 누르면 탭이 아니다)
 
-    /// 단독 탭이 완성된 순간에만 누르고 있던 시간을 돌려준다.
-    mutating func handle(usage: UInt32, pressed: Bool, at time: Double, limit: Double) -> Double? {
-        guard usage == leftControl else { downAt = nil; return nil }
-        if pressed { downAt = time; return nil }
-        defer { downAt = nil }
-        guard let start = downAt, time - start < limit else { return nil }
-        return time - start
+    /// 단독 탭이 완성된 순간에만 그 키와 누르고 있던 시간을 돌려준다.
+    mutating func handle(usage: UInt32, pressed: Bool, at time: Double, limit: Double) -> (key: UInt32, held: Double)? {
+        guard tapKeys.contains(usage) else { down = nil; return nil }
+        if pressed {
+            down = held.isEmpty ? (usage, time) : nil
+            held.insert(usage)
+            return nil
+        }
+        held.remove(usage)
+        defer { down = nil }
+        guard let d = down, d.key == usage, time - d.at < limit else { return nil }
+        return (usage, time - d.at)
     }
 }
 
@@ -68,6 +79,17 @@ func pressSwitchHotkey() {
     events.forEach { $0!.post(tap: .cghidEventTap) }
 }
 
+/// 키 하나(英数·かな)를 눌렀다 뗀다. 보조 키 없이 보낸다.
+func pressKey(_ key: Int) {
+    let source = CGEventSource(stateID: .privateState)
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(key), keyDown: down)
+        else { NSLog("키 이벤트 생성 실패: \(key)"); return }
+        event.flags = []
+        event.post(tap: .cghidEventTap)
+    }
+}
+
 func switchInputSource() {
     if CGPreflightPostEventAccess() { pressSwitchHotkey() } else { toggleInputSource() }
 }
@@ -91,10 +113,11 @@ func relaunch() {
 }
 
 func selfTest() {
-    func taps(_ events: [(UInt32, Bool, Double)], limit: Double = 0.3) -> Int {
+    func tapped(_ events: [(UInt32, Bool, Double)], limit: Double = 0.3) -> [UInt32] {
         var d = TapDetector()
-        return events.filter { d.handle(usage: $0.0, pressed: $0.1, at: $0.2, limit: limit) != nil }.count
+        return events.compactMap { d.handle(usage: $0.0, pressed: $0.1, at: $0.2, limit: limit)?.key }
     }
+    func taps(_ events: [(UInt32, Bool, Double)], limit: Double = 0.3) -> Int { tapped(events, limit: limit).count }
     let c: UInt32 = 0x06
     precondition(taps([(leftControl, true, 0), (leftControl, false, 0.1)]) == 1, "단독 탭")
     precondition(taps([(leftControl, true, 0), (leftControl, false, 0.5)]) == 0, "길게 누름")
@@ -104,6 +127,12 @@ func selfTest() {
     precondition(taps([(leftControl, true, 0), (c, true, 0.05), (leftControl, false, 0.1), (c, false, 0.15)]) == 0, "Control 먼저 뗌")
     precondition(taps([(leftControl, false, 0.1)]) == 0, "떼기만 들어옴")
     precondition(taps([(leftControl, true, 0), (leftControl, false, 0.1), (leftControl, true, 0.2), (leftControl, false, 0.3)]) == 2, "연속 탭")
+    precondition(tapped([(leftCommand, true, 0), (leftCommand, false, 0.1)]) == [leftCommand], "왼쪽 ◇ 탭")
+    precondition(tapped([(rightCommand, true, 0), (rightCommand, false, 0.1)]) == [rightCommand], "오른쪽 ◇ 탭")
+    precondition(taps([(leftCommand, true, 0), (c, true, 0.05), (c, false, 0.1), (leftCommand, false, 0.15)]) == 0, "⌘C")
+    precondition(taps([(leftControl, true, 0), (leftCommand, true, 0.05), (leftCommand, false, 0.1), (leftControl, false, 0.15)]) == 0, "⌃⌘ 함께")
+    precondition(taps([(leftControl, true, 0), (leftCommand, true, 0.05), (leftCommand, false, 0.1),
+                       (leftCommand, true, 0.12), (leftCommand, false, 0.14), (leftControl, false, 0.2)]) == 0, "⌃ 누른 채 ⌘ 두 번")
     print("selftest OK")
 }
 
@@ -145,6 +174,13 @@ final class MenuBar: NSObject, NSMenuDelegate {
             option.state = defaults.double(forKey: "tapLimit") == limit ? .on : .off
         }
         add(menu, "탭 인정 시간", nil).submenu = limits
+        let modes = NSMenu()
+        for (mode, title) in [("toggle", "토글 — 왼쪽 Control (한/영 등)"), ("eisuKana", "英数/かな — 왼쪽 ◇ / 오른쪽 ◇ (일본어)")] {
+            let option = add(modes, title, #selector(setMode(_:)))
+            option.representedObject = mode
+            option.state = defaults.string(forKey: "mode") == mode ? .on : .off
+        }
+        add(menu, "전환 방식", nil).submenu = modes
         add(menu, "로그인 시 자동 실행", #selector(toggleLoginItem)).state = SMAppService.mainApp.status == .enabled ? .on : .off
         add(menu, "로그 보기", #selector(openLog))
         menu.addItem(.separator())
@@ -162,6 +198,8 @@ final class MenuBar: NSObject, NSMenuDelegate {
         defaults.set(!defaults.bool(forKey: "enabled"), forKey: "enabled")
         refreshIcon()
     }
+
+    @objc func setMode(_ sender: NSMenuItem) { defaults.set(sender.representedObject as? String, forKey: "mode") }
 
     @objc func setTapLimit(_ sender: NSMenuItem) { defaults.set(sender.representedObject as? Double, forKey: "tapLimit") }
 
@@ -187,9 +225,15 @@ final class MenuBar: NSObject, NSMenuDelegate {
 }
 
 if CommandLine.arguments.contains("--selftest") { selfTest(); exit(0) }
-if CommandLine.arguments.contains("--toggle") || CommandLine.arguments.contains("--hotkey") {
+let testArgs = ["--toggle", "--hotkey", "--eisu", "--kana"]
+if let arg = CommandLine.arguments.first(where: testArgs.contains) {
     let before = currentID()
-    if CommandLine.arguments.contains("--hotkey") { pressSwitchHotkey() } else { toggleInputSource() }
+    switch arg {
+    case "--hotkey": pressSwitchHotkey()
+    case "--eisu": pressKey(kVK_JIS_Eisu)
+    case "--kana": pressKey(kVK_JIS_Kana)
+    default: toggleInputSource()
+    }
     RunLoop.main.run(until: Date() + 0.3)
     print(before, "->", currentID())
     exit(0)
@@ -205,7 +249,7 @@ freopen(logPath, "a", stderr)
 
 // 메뉴 막대 앱은 쉬는 동안 macOS 가 우선순위를 낮춰 첫 전환이 늦어진다. 시스템 잠자기는 막지 않는다.
 let activity = ProcessInfo.processInfo.beginActivity(
-    options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical], reason: "Control 탭에 바로 반응")
+    options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical], reason: "키 탭에 바로 반응")
 
 var detector = TapDetector()
 var connectedInterfaces = 0
@@ -243,9 +287,13 @@ IOHIDManagerRegisterInputValueCallback(manager, { _, _, _, value in
           (0x04...0xE7).contains(usage) else { return }
     let time = Double(IOHIDValueGetTimeStamp(value)) * secondsPerTick
     let pressed = IOHIDValueGetIntegerValue(value) != 0
-    if let held = detector.handle(usage: usage, pressed: pressed, at: time, limit: defaults.double(forKey: "tapLimit")),
-       defaults.bool(forKey: "enabled"), !usedMouse(within: held) {
-        switchInputSource()
+    guard let tap = detector.handle(usage: usage, pressed: pressed, at: time, limit: defaults.double(forKey: "tapLimit")),
+          defaults.bool(forKey: "enabled"), !usedMouse(within: tap.held) else { return }
+    switch (defaults.string(forKey: "mode"), tap.key) {
+    case ("eisuKana", leftCommand): pressKey(kVK_JIS_Eisu)
+    case ("eisuKana", rightCommand): pressKey(kVK_JIS_Kana)
+    case ("toggle", leftControl): switchInputSource()
+    default: break
     }
 }, nil)
 IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)

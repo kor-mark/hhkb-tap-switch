@@ -1,5 +1,7 @@
 #!/bin/sh
 # 빌드 → ~/Applications 에 설치 → 시스템 단축키 설정 → 앱 실행.
+#   ./scripts/install.sh        토글 방식(왼쪽 Control). "이전 입력 소스 선택"을 ⌃⌥⌘F19 로 바꾼다.
+#   ./scripts/install.sh kana   英数/かな 방식(왼쪽·오른쪽 ◇). 시스템 단축키는 건드리지 않는다.
 # 다시 실행해도 된다(업데이트). 단, 다시 서명되므로 권한을 다시 허용해야 할 수 있다.
 set -eu
 cd "$(dirname "$0")/.."
@@ -7,6 +9,8 @@ cd "$(dirname "$0")/.."
 LABEL=local.hhkb-hangul
 APP="$HOME/Applications/HHKBHangul.app"
 OLD_PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+MODE=${1:-toggle}
+case "$MODE" in toggle|kana) ;; *) echo "사용법: $0 [toggle|kana]"; exit 1 ;; esac
 
 mkdir -p build
 swiftc -O -o build/HHKBHangul Sources/main.swift
@@ -33,11 +37,16 @@ else
   codesign --force --sign - --identifier "$LABEL" "$APP"
 fi
 
-# "이전 입력 소스 선택"(60번)을 ⌃⌥⌘F19 로 바꾼다. 앱이 이 단축키를 대신 누른다.
-# 값: 65535(문자 없음), 80(F19), 10223616(⌃⌥⌘ + fn)
-defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add 60 \
-  '<dict><key>enabled</key><true/><key>value</key><dict><key>type</key><string>standard</string><key>parameters</key><array><integer>65535</integer><integer>80</integer><integer>10223616</integer></array></dict></dict>'
-/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
+if [ "$MODE" = kana ]; then
+  defaults write "$LABEL" mode eisuKana
+else
+  defaults write "$LABEL" mode toggle
+  # "이전 입력 소스 선택"(60번)을 ⌃⌥⌘F19 로 바꾼다. 앱이 이 단축키를 대신 누른다.
+  # 값: 65535(문자 없음), 80(F19), 10223616(⌃⌥⌘ + fn)
+  defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add 60 \
+    '<dict><key>enabled</key><true/><key>value</key><dict><key>type</key><string>standard</string><key>parameters</key><array><integer>65535</integer><integer>80</integer><integer>10223616</integer></array></dict></dict>'
+  /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
+fi
 
 open "$APP"
 

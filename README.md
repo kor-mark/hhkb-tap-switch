@@ -1,8 +1,10 @@
 # hhkb-hangul
 
+한국어 | [日本語](README.ja.md)
+
 해피해킹(HHKB)의 왼쪽 **Control 을 혼자 짧게 누르면 한/영 전환**, 다른 키와 함께 누르면 그대로 **Control** 로 쓰게 해 주는 macOS 메뉴 막대 앱입니다.
 
-> **English:** A tiny macOS menu bar app for HHKB users. Tap left Control alone to toggle Korean/English input; hold it with another key and it stays Control. No driver, listen-only, a single Swift file.
+> **English:** A tiny macOS menu bar app for HHKB users. Tap left Control alone to toggle Korean/English input; hold it with another key and it stays Control. A Japanese mode maps left/right ◇(⌘) taps to 英数/かな. No driver, listen-only, a single Swift file.
 
 ## 특징
 
@@ -20,13 +22,22 @@
 | Control 만 0.3초 넘게 누름 | 아무 일 없음 |
 | Control 을 누른 채 클릭·스크롤 | 아무 일 없음 |
 
-전환은 시스템 단축키 "이전 입력 소스 선택"을 `⌃⌥⌘F19` 로 바꿔 두고, 앱이 그 단축키를 대신 누르는 방식입니다. 그래서 `⌃Space` 는 앱(예: VS Code 자동완성)에서 자유롭게 쓸 수 있게 됩니다.
+### 전환 방식 (메뉴 → 전환 방식)
+
+| 방식 | 누르는 키 | 결과 | 대상 |
+|---|---|---|---|
+| **토글** (기본) | 왼쪽 Control 단독 | 마지막 두 입력 소스를 오감 (한/영 등) | 한국어 등 |
+| **英数/かな** | 왼쪽 ◇ 단독 / 오른쪽 ◇ 단독 | 항상 英数(영어) / 항상 かな(일본어) | 일본어 |
+
+두 방식 모두 다른 키와 함께 누르면(⌃C, ⌘C) 원래 키로 동작합니다. 일본어 사용자는 [日本語 README](README.ja.md) 를 보세요.
+
+토글 방식의 전환은 시스템 단축키 "이전 입력 소스 선택"을 `⌃⌥⌘F19` 로 바꿔 두고, 앱이 그 단축키를 대신 누르는 방식입니다. 그래서 `⌃Space` 는 앱(예: VS Code 자동완성)에서 자유롭게 쓸 수 있게 됩니다.
 
 ## 요구 사항
 
 - macOS (macOS 27 에서 사용 중)
 - Xcode Command Line Tools (`xcode-select --install`) — `swiftc` 로 빌드합니다
-- 입력 소스: **ABC** 와 **두벌식** 두 개만 쓰는 구성을 기준으로 합니다
+- 입력 소스: 토글 방식은 두 개(예: **ABC** + **두벌식**)를 오가는 구성을 기준으로 합니다. 세 개 이상이면 마지막에 쓴 두 개만 오갑니다
 
 ## 설치
 
@@ -60,7 +71,7 @@ cd hhkb-hangul
 ./scripts/uninstall.sh
 ```
 
-"이전 입력 소스 선택" 단축키도 기본값(`⌃Space`)으로 되돌립니다. 권한 목록의 항목은 직접 지워 주세요.
+"이전 입력 소스 선택" 단축키도 기본값(`⌃Space`)으로 되돌립니다. 업데이트할 때는 처음 설치한 방식과 같은 인자로 `install.sh` 를 다시 실행하세요(인자 없이 실행하면 토글 방식으로 돌아갑니다). 권한 목록의 항목은 직접 지워 주세요.
 
 ## 메뉴
 
@@ -72,6 +83,7 @@ cd hhkb-hangul
 키 보내기 권한: 허용됨
 ─────────
 탭 인정 시간  ▸ 0.2 / 0.3 / 0.4초
+전환 방식     ▸ 토글 / 英数·かな
 ✓ 로그인 시 자동 실행
 로그 보기
 ─────────
