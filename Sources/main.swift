@@ -108,10 +108,13 @@ func selfTest() {
 }
 
 final class MenuBar: NSObject, NSMenuDelegate {
-    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    // 폭을 고정한다. 한/A 로 폭이 바뀌면 메뉴 막대가 다시 배치되어 정리 앱이 옮긴 자리가 풀린다.
+    let item = NSStatusBar.system.statusItem(withLength: 28)
 
     override init() {
         super.init()
+        // 이름을 고정해 두면 Thaw·Ice 같은 메뉴 막대 정리 앱이 한/A 제목이 바뀌어도 같은 아이콘으로 알아본다.
+        item.autosaveName = "HHKBHangul"
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
