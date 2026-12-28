@@ -1,0 +1,28 @@
+# 빌드 결과
+build/
+*.o
+*.dSYM/
+
+# macOS
+.DS_Store
+
+# AI 도구 설정·작업 기록 (개인 작업 환경, 공개 대상 아님)
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+.cursor/
+.codex/
+.aider*
+graphify-out/
+
+# 작업 로그·메모
+*.log
+logs/
+notes/
+TODO.local.md
+
+# 에디터
+.vscode/
+.idea/
+*.swp
