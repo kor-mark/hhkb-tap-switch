@@ -1,10 +1,10 @@
 #!/bin/sh
 # 이 맥에서만 쓰는 자체 서명 인증서를 로그인 키체인에 만든다(한 번만).
 # install.sh 가 이 인증서로 서명하면, 다시 빌드해도 macOS 권한이 유지된다.
-# 지우기: 키체인 접근 → 로그인 → 인증서 "HHKBHangul Local Signing" 삭제
+# 지우기: 키체인 접근 → 로그인 → 인증서 "hhkb-tap-switch Local Signing" 삭제
 set -eu
 
-NAME="HHKBHangul Local Signing"
+NAME="hhkb-tap-switch Local Signing"
 if security find-identity -p codesigning | grep -q "\"$NAME\""; then
   echo "이미 있음: $NAME"; exit 0
 fi

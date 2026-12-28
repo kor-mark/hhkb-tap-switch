@@ -18,7 +18,7 @@ let tapKeys: Set<UInt32> = [leftControl, leftCommand, rightCommand]
 let tapLimits = [0.2, 0.3, 0.4]  // 메뉴에서 고르는 탭 인정 시간(초)
 let defaults = UserDefaults.standard
 defaults.register(defaults: ["tapLimit": 0.3, "enabled": true, "mode": "toggle"])
-let logPath = NSHomeDirectory() + "/Library/Logs/hhkb-hangul.log"
+let logPath = NSHomeDirectory() + "/Library/Logs/hhkb-tap-switch.log"
 
 // 메뉴 문구는 macOS 언어를 따른다: 한국어 / 일본어 / 그 밖은 영어. 로그는 한국어로 둔다.
 let languages = ["ko", "ja", "en"]
@@ -170,13 +170,13 @@ final class MenuBar: NSObject, NSMenuDelegate {
     override init() {
         super.init()
         // 이름을 고정해 두면 메뉴 막대 정리 앱이 재시작·업데이트 뒤에도 같은 아이콘으로 알아본다.
-        item.autosaveName = "HHKBHangul"
+        item.autosaveName = "HHKBTapSwitch"
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
         // 아이콘은 고정한다. 한/A 처럼 바뀌는 제목은 Thaw 같은 메뉴 막대 정리 앱이 "제목이 자주 바뀌는 아이콘"으로
         // 분류해 숨겨 버렸다. 현재 입력 상태는 시스템 입력 메뉴가 보여 준다.
-        let image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "HHKBHangul")
+        let image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "HHKBTapSwitch")
         image?.isTemplate = true
         item.button?.image = image
         refreshIcon()
