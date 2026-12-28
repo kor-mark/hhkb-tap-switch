@@ -108,28 +108,24 @@ func selfTest() {
 }
 
 final class MenuBar: NSObject, NSMenuDelegate {
-    // 폭을 고정한다. 한/A 로 폭이 바뀌면 메뉴 막대가 다시 배치되어 정리 앱이 옮긴 자리가 풀린다.
-    let item = NSStatusBar.system.statusItem(withLength: 28)
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 
     override init() {
         super.init()
-        // 이름을 고정해 두면 Thaw·Ice 같은 메뉴 막대 정리 앱이 한/A 제목이 바뀌어도 같은 아이콘으로 알아본다.
+        // 이름을 고정해 두면 메뉴 막대 정리 앱이 재시작·업데이트 뒤에도 같은 아이콘으로 알아본다.
         item.autosaveName = "HHKBHangul"
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
-        refreshTitle()
-        // 메뉴 막대 앱은 늘 비활성 상태라, 기본값이면 알림이 앱이 활성화될 때까지 쌓이기만 한다.
-        DistributedNotificationCenter.default().addObserver(
-            self, selector: #selector(refreshTitle),
-            name: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil,
-            suspensionBehavior: .deliverImmediately)
+        // 아이콘은 고정한다. 한/A 처럼 바뀌는 제목은 Thaw 같은 메뉴 막대 정리 앱이 "제목이 자주 바뀌는 아이콘"으로
+        // 분류해 숨겨 버렸다. 현재 입력 상태는 시스템 입력 메뉴가 보여 준다.
+        let image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "HHKBHangul")
+        image?.isTemplate = true
+        item.button?.image = image
+        refreshIcon()
     }
 
-    @objc func refreshTitle() {
-        item.button?.title = currentID().contains("Korean") ? "한" : "A"
-        item.button?.appearsDisabled = !defaults.bool(forKey: "enabled")
-    }
+    func refreshIcon() { item.button?.appearsDisabled = !defaults.bool(forKey: "enabled") }
 
     /// 메뉴를 열 때마다 연결·권한 상태를 새로 읽는다.
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -164,7 +160,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
 
     @objc func toggleEnabled() {
         defaults.set(!defaults.bool(forKey: "enabled"), forKey: "enabled")
-        refreshTitle()
+        refreshIcon()
     }
 
     @objc func setTapLimit(_ sender: NSMenuItem) { defaults.set(sender.representedObject as? Double, forKey: "tapLimit") }
