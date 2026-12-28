@@ -1,4 +1,4 @@
-// 해피해킹의 왼쪽 Control 을 단독으로 짧게 누르면 한/영을 전환한다.
+// 해피해킹의 왼쪽 Control 을 단독으로 짧게 누르면 한/영을 전환하는 메뉴 막대 앱.
 // 키 이벤트를 듣기만 하고 바꾸거나 저장·전송하지 않는다 → 입력 모니터링 권한 필요.
 // 전환은 시스템 단축키 "이전 입력 소스 선택"(⌃⌥⌘F19)을 대신 눌러서 한다 → 키 보내기 권한
 // (시스템 및 앱 보호 기능 오버라이드) 필요. TISSelectInputSource 는 메뉴 막대만 바뀌고
@@ -6,20 +6,24 @@
 import AppKit
 import Carbon
 import IOKit.hid
+import ServiceManagement
 
 let vendorPFU = 0x04FE  // 해피해킹 제조사 ID (블루투스·USB 공통)
 let leftControl: UInt32 = 0xE0
-let tapLimit = 0.3  // 초
+let tapLimits = [0.2, 0.3, 0.4]  // 메뉴에서 고르는 탭 인정 시간(초)
+let defaults = UserDefaults.standard
+defaults.register(defaults: ["tapLimit": 0.3, "enabled": true])
+let logPath = NSHomeDirectory() + "/Library/Logs/hhkb-hangul.log"
 
 struct TapDetector {
     var downAt: Double?
 
     /// 단독 탭이 완성된 순간에만 누르고 있던 시간을 돌려준다.
-    mutating func handle(usage: UInt32, pressed: Bool, at time: Double) -> Double? {
+    mutating func handle(usage: UInt32, pressed: Bool, at time: Double, limit: Double) -> Double? {
         guard usage == leftControl else { downAt = nil; return nil }
         if pressed { downAt = time; return nil }
         defer { downAt = nil }
-        guard let start = downAt, time - start < tapLimit else { return nil }
+        guard let start = downAt, time - start < limit else { return nil }
         return time - start
     }
 }
@@ -75,19 +79,112 @@ func usedMouse(within seconds: Double) -> Bool {
     }
 }
 
+func listenGranted() -> Bool { IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted }
+
+/// 권한은 새 프로세스에서만 확실히 반영되므로, 잠시 뒤 자신을 다시 띄우고 종료한다.
+func relaunch() {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+    try? process.run()
+    NSApp.terminate(nil)
+}
+
 func selfTest() {
-    func taps(_ events: [(UInt32, Bool, Double)]) -> Int {
+    func taps(_ events: [(UInt32, Bool, Double)], limit: Double = 0.3) -> Int {
         var d = TapDetector()
-        return events.filter { d.handle(usage: $0.0, pressed: $0.1, at: $0.2) != nil }.count
+        return events.filter { d.handle(usage: $0.0, pressed: $0.1, at: $0.2, limit: limit) != nil }.count
     }
     let c: UInt32 = 0x06
     precondition(taps([(leftControl, true, 0), (leftControl, false, 0.1)]) == 1, "단독 탭")
     precondition(taps([(leftControl, true, 0), (leftControl, false, 0.5)]) == 0, "길게 누름")
+    precondition(taps([(leftControl, true, 0), (leftControl, false, 0.35)], limit: 0.4) == 1, "탭 시간 0.4초")
+    precondition(taps([(leftControl, true, 0), (leftControl, false, 0.25)], limit: 0.2) == 0, "탭 시간 0.2초")
     precondition(taps([(leftControl, true, 0), (c, true, 0.05), (c, false, 0.1), (leftControl, false, 0.15)]) == 0, "Ctrl+C")
     precondition(taps([(leftControl, true, 0), (c, true, 0.05), (leftControl, false, 0.1), (c, false, 0.15)]) == 0, "Control 먼저 뗌")
     precondition(taps([(leftControl, false, 0.1)]) == 0, "떼기만 들어옴")
     precondition(taps([(leftControl, true, 0), (leftControl, false, 0.1), (leftControl, true, 0.2), (leftControl, false, 0.3)]) == 2, "연속 탭")
     print("selftest OK")
+}
+
+final class MenuBar: NSObject, NSMenuDelegate {
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+
+    override init() {
+        super.init()
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        refreshTitle()
+        // 메뉴 막대 앱은 늘 비활성 상태라, 기본값이면 알림이 앱이 활성화될 때까지 쌓이기만 한다.
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(refreshTitle),
+            name: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil,
+            suspensionBehavior: .deliverImmediately)
+    }
+
+    @objc func refreshTitle() {
+        item.button?.title = currentID().contains("Korean") ? "한" : "A"
+        item.button?.appearsDisabled = !defaults.bool(forKey: "enabled")
+    }
+
+    /// 메뉴를 열 때마다 연결·권한 상태를 새로 읽는다.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        add(menu, "사용 중", #selector(toggleEnabled)).state = defaults.bool(forKey: "enabled") ? .on : .off
+        menu.addItem(.separator())
+        add(menu, "해피해킹: " + (connectedInterfaces > 0 ? "연결됨" : "연결 안 됨"), nil)
+        let listen = listenGranted(), post = CGPreflightPostEventAccess()
+        add(menu, "입력 모니터링 권한: " + (listen ? "허용됨" : "필요 — 설정 열기"), listen ? nil : #selector(openListenSettings))
+        add(menu, "키 보내기 권한: " + (post ? "허용됨" : "필요 — 설정 열기"), post ? nil : #selector(openSecuritySettings))
+        if !listen || !post { add(menu, "권한 허용 후 다시 시작", #selector(restart)) }
+        menu.addItem(.separator())
+        let limits = NSMenu()
+        for limit in tapLimits {
+            let option = add(limits, String(format: "%.1f초", limit), #selector(setTapLimit(_:)))
+            option.representedObject = limit
+            option.state = defaults.double(forKey: "tapLimit") == limit ? .on : .off
+        }
+        add(menu, "탭 인정 시간", nil).submenu = limits
+        add(menu, "로그인 시 자동 실행", #selector(toggleLoginItem)).state = SMAppService.mainApp.status == .enabled ? .on : .off
+        add(menu, "로그 보기", #selector(openLog))
+        menu.addItem(.separator())
+        add(menu, "종료", #selector(quit))
+    }
+
+    @discardableResult
+    func add(_ menu: NSMenu, _ title: String, _ action: Selector?) -> NSMenuItem {
+        let menuItem = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+        menuItem.target = self
+        return menuItem
+    }
+
+    @objc func toggleEnabled() {
+        defaults.set(!defaults.bool(forKey: "enabled"), forKey: "enabled")
+        refreshTitle()
+    }
+
+    @objc func setTapLimit(_ sender: NSMenuItem) { defaults.set(sender.representedObject as? Double, forKey: "tapLimit") }
+
+    @objc func toggleLoginItem() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled { try service.unregister() } else { try service.register() }
+        } catch { NSLog("로그인 항목 변경 실패: \(error)") }
+        if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+
+    @objc func openListenSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
+    }
+
+    @objc func openSecuritySettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security")!)
+    }
+
+    @objc func restart() { relaunch() }
+    @objc func openLog() { NSWorkspace.shared.open(URL(fileURLWithPath: logPath)) }
+    @objc func quit() { NSApp.terminate(nil) }
 }
 
 if CommandLine.arguments.contains("--selftest") { selfTest(); exit(0) }
@@ -98,47 +195,75 @@ if CommandLine.arguments.contains("--toggle") || CommandLine.arguments.contains(
     print(before, "->", currentID())
     exit(0)
 }
+if CommandLine.arguments.contains("--unregister") { try? SMAppService.mainApp.unregister(); exit(0) }
 
-// 권한은 새 프로세스에서만 확실히 반영되므로, 없으면 종료하고 launchd 가 다시 띄우게 한다.
-if IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) != kIOHIDAccessTypeGranted {
-    NSLog("입력 모니터링 권한 대기 중")
-    _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
-    sleep(10)
-    exit(1)
+// 한 번에 하나만 실행한다(로그인 항목과 직접 실행이 겹칠 때).
+if let id = Bundle.main.bundleIdentifier, NSRunningApplication.runningApplications(withBundleIdentifier: id).count > 1 {
+    exit(0)
 }
 
+freopen(logPath, "a", stderr)
+
+// 메뉴 막대 앱은 쉬는 동안 macOS 가 우선순위를 낮춰 첫 전환이 늦어진다. 시스템 잠자기는 막지 않는다.
+let activity = ProcessInfo.processInfo.beginActivity(
+    options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical], reason: "Control 탭에 바로 반응")
+
 var detector = TapDetector()
+var connectedInterfaces = 0
 var timebase = mach_timebase_info_data_t()
 mach_timebase_info(&timebase)
 let secondsPerTick = Double(timebase.numer) / Double(timebase.denom) / 1e9
 
+let listenAtStart = listenGranted()
+if !listenAtStart {
+    NSLog("입력 모니터링 권한 대기 중")
+    _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
+}
+if !CGPreflightPostEventAccess() {
+    NSLog("키 보내기 권한 없음 → 기존 방식으로 전환")
+    _ = CGRequestPostEventAccess()
+}
 let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
 IOHIDManagerSetDeviceMatching(manager, [
     kIOHIDVendorIDKey: vendorPFU,
     kIOHIDDeviceUsagePageKey: kHIDPage_GenericDesktop,
     kIOHIDDeviceUsageKey: kHIDUsage_GD_Keyboard,
 ] as CFDictionary)
-IOHIDManagerRegisterDeviceMatchingCallback(manager, { _, _, _, _ in NSLog("해피해킹 연결됨") }, nil)
+IOHIDManagerRegisterDeviceMatchingCallback(manager, { _, _, _, _ in
+    connectedInterfaces += 1
+    NSLog("해피해킹 연결됨")
+}, nil)
+IOHIDManagerRegisterDeviceRemovalCallback(manager, { _, _, _, _ in
+    connectedInterfaces = max(0, connectedInterfaces - 1)
+    NSLog("해피해킹 연결 끊김")
+}, nil)
 IOHIDManagerRegisterInputValueCallback(manager, { _, _, _, value in
     let element = IOHIDValueGetElement(value)
     let usage = IOHIDElementGetUsage(element)
     guard IOHIDElementGetUsagePage(element) == UInt32(kHIDPage_KeyboardOrKeypad),
           (0x04...0xE7).contains(usage) else { return }
     let time = Double(IOHIDValueGetTimeStamp(value)) * secondsPerTick
-    if let held = detector.handle(usage: usage, pressed: IOHIDValueGetIntegerValue(value) != 0, at: time),
-       !usedMouse(within: held) {
+    let pressed = IOHIDValueGetIntegerValue(value) != 0
+    if let held = detector.handle(usage: usage, pressed: pressed, at: time, limit: defaults.double(forKey: "tapLimit")),
+       defaults.bool(forKey: "enabled"), !usedMouse(within: held) {
         switchInputSource()
     }
 }, nil)
 IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-let opened = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-guard opened == kIOReturnSuccess else { NSLog("키보드 열기 실패: \(opened)"); sleep(10); exit(1) }
-
-// 키 보내기 권한은 없어도 동작은 한다(기존 방식). 설정 목록에 앱이 뜨도록 한 번 요청만 한다.
-if !CGPreflightPostEventAccess() {
-    NSLog("키 보내기 권한 없음 → 기존 방식으로 전환")
-    _ = CGRequestPostEventAccess()
+if listenAtStart {
+    let opened = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+    if opened != kIOReturnSuccess { NSLog("키보드 열기 실패: \(opened)") }
 }
+
 NSLog("시작")
-NSApplication.shared.setActivationPolicy(.prohibited)
+// 메뉴 막대 아이콘은 앱 시작이 끝난 뒤에 만들어야 메뉴 막대에 자리를 잡는다.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var menuBar: MenuBar?
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        menuBar = MenuBar()
+    }
+}
+let delegate = AppDelegate()
+NSApplication.shared.delegate = delegate
+NSApplication.shared.setActivationPolicy(.accessory)
 NSApplication.shared.run()
